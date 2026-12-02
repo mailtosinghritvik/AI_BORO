@@ -264,14 +264,14 @@ export function Network({ company }: { company: Company }) {
       const yScale = 0.86 + progress * 0.1
       viewRef.current = { cx, cy, rot, zoom, yScale }
 
-      const unit = Math.min(width, height)
-      const inner = Math.max(72, unit * 0.13)
-      const outer = unit * (width < 700 ? 0.52 : 0.62)
-      const nodeR = Math.max(14, Math.min(28, outer / 15))
+      const reach = Math.min(width / 2 - 28, cy - 56, height - cy - 108)
+      const outer = reach / (zoom * Math.min(1, yScale))
+      const inner = Math.max(92, outer * 0.18)
+      const nodeR = Math.max(11, Math.min(18, outer / 30))
       const points: Point[] = []
       for (let index = 0; index < count; index += 1) {
         const spot = layoutUnit(index, count)
-        const span = Math.hypot(spot.x, spot.y) || 1
+        const span = Math.pow(Math.hypot(spot.x, spot.y) || 0, 0.62) || 0.08
         const dist = inner + (outer - inner) * span
         points.push({
           x: (spot.x / span) * dist,
@@ -339,10 +339,6 @@ export function Network({ company }: { company: Company }) {
         const x = point.x * grown
         const y = point.y * grown
         const radius = point.r * (0.45 + 0.55 * grown)
-        ctx.beginPath()
-        ctx.fillStyle = `rgba(${color.r}, ${color.g}, ${color.b}, ${0.28 * grown})`
-        ctx.arc(x, y, radius * 1.65, 0, Math.PI * 2)
-        ctx.fill()
         ctx.fillStyle = node.hue
         drawShape(ctx, x, y, radius, index % 5, index)
         ctx.fill()
