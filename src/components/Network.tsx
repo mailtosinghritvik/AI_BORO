@@ -248,9 +248,9 @@ export function Network({ company }: { company: Company }) {
         const point = points[index]
         const hot = focus === index
         ctx.beginPath()
-        ctx.setLineDash(hot ? [] : [1.2, 4.5])
-        ctx.lineWidth = hot ? 2.2 : 1
-        ctx.strokeStyle = `rgba(243, 239, 230, ${(hot ? 0.95 : 0.42) * grown})`
+        ctx.setLineDash([])
+        ctx.lineWidth = hot ? 2.4 : 1.15
+        ctx.strokeStyle = `rgba(243, 239, 230, ${(hot ? 1 : 0.55) * grown})`
         ctx.moveTo(0, 0)
         ctx.lineTo(point.x * grown, point.y * grown)
         ctx.stroke()
@@ -259,9 +259,9 @@ export function Network({ company }: { company: Company }) {
         if (appear[a] < 0.82 || appear[b] < 0.82) continue
         const hot = focus === a || focus === b
         ctx.beginPath()
-        ctx.setLineDash(hot ? [] : [1.2, 4.5])
-        ctx.lineWidth = hot ? 1.8 : 1
-        ctx.strokeStyle = hot ? 'rgba(243, 239, 230, 0.9)' : 'rgba(243, 239, 230, 0.34)'
+        ctx.setLineDash([])
+        ctx.lineWidth = hot ? 2.2 : 1.15
+        ctx.strokeStyle = hot ? 'rgba(243, 239, 230, 1)' : 'rgba(243, 239, 230, 0.5)'
         ctx.moveTo(points[a].x, points[a].y)
         ctx.lineTo(points[b].x, points[b].y)
         ctx.stroke()
