@@ -77,6 +77,14 @@ function buildMesh(count: number) {
   const pts = Array.from({ length: count }, (_, index) => layoutUnit(index, count))
   const pairs: [number, number][] = []
   const seen = new Set<string>()
+  const add = (i: number, j: number) => {
+    const a = Math.min(i, j)
+    const b = Math.max(i, j)
+    const key = `${a}-${b}`
+    if (seen.has(key)) return
+    seen.add(key)
+    pairs.push([a, b])
+  }
   for (let i = 0; i < count; i += 1) {
     const near: { j: number; d: number }[] = []
     for (let j = 0; j < count; j += 1) {
@@ -87,14 +95,9 @@ function buildMesh(count: number) {
       })
     }
     near.sort((a, b) => a.d - b.d)
-    for (const pick of near.slice(0, 3)) {
-      const a = Math.min(i, pick.j)
-      const b = Math.max(i, pick.j)
-      const key = `${a}-${b}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      pairs.push([a, b])
-    }
+    for (const pick of near.slice(0, 4)) add(i, pick.j)
+    const across = near.filter((pick) => pick.d > 0.28 && pick.d < 0.62)
+    for (const pick of across.slice(0, 2)) add(i, pick.j)
   }
   return pairs
 }
