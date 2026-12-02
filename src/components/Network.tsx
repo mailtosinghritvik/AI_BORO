@@ -4,7 +4,7 @@ import { FIELD, logoUrl } from '../lib/field'
 
 const DEMO_HOSTS = new Set<string>(EXAMPLES.map((example) => example.url))
 
-const RINGS = 6
+const TILT = 0.38
 
 type Point = { x: number; y: number; z: number; r: number }
 
@@ -14,7 +14,6 @@ type Body = {
   slots: number
   phase: number
   speed: number
-  incline: number
 }
 
 function damp(current: number, target: number, rate: number, snap: boolean) {
@@ -23,81 +22,53 @@ function damp(current: number, target: number, rate: number, snap: boolean) {
   return Math.abs(target - next) < 0.0015 ? target : next
 }
 
-function polygon(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  sides: number,
-  spin: number,
-) {
-  ctx.beginPath()
-  for (let i = 0; i < sides; i += 1) {
-    const angle = spin + (i / sides) * Math.PI * 2 - Math.PI / 2
-    const px = x + Math.cos(angle) * radius
-    const py = y + Math.sin(angle) * radius
-    if (i === 0) ctx.moveTo(px, py)
-    else ctx.lineTo(px, py)
-  }
-  ctx.closePath()
-}
-
-function drawShape(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  kind: number,
-  spin: number,
-) {
-  ctx.beginPath()
-  if (kind === 0) {
-    ctx.arc(x, y, radius, 0, Math.PI * 2)
-  } else if (kind === 1) {
-    const side = radius * 1.75
-    ctx.roundRect(x - side / 2, y - side / 2, side, side, radius * 0.48)
-  } else if (kind === 2) {
-    polygon(ctx, x, y, radius, 6, spin)
-  } else if (kind === 3) {
-    polygon(ctx, x, y, radius * 1.05, 5, spin)
-  } else {
-    const steps = 11
-    for (let i = 0; i <= steps; i += 1) {
-      const angle = (i / steps) * Math.PI * 2
-      const wobble = 0.78 + 0.22 * Math.sin(angle * 3 + spin * 4)
-      const px = x + Math.cos(angle) * radius * wobble
-      const py = y + Math.sin(angle) * radius * wobble
-      if (i === 0) ctx.moveTo(px, py)
-      else ctx.lineTo(px, py)
-    }
-    ctx.closePath()
-  }
+function ringCounts(count: number) {
+  const shares = [0.16, 0.24, 0.28, 0.32]
+  const counts = shares.map((share) => Math.max(8, Math.round(count * share)))
+  counts[counts.length - 1] += count - counts.reduce((sum, value) => sum + value, 0)
+  return counts
 }
 
 function buildOrbits(count: number) {
-  const groups: number[][] = Array.from({ length: RINGS }, () => [])
-  for (let index = 0; index < count; index += 1) groups[index % RINGS].push(index)
+  const counts = ringCounts(count)
+  const groups: number[][] = []
   const bodies: Body[] = new Array(count)
   const links: [number, number][] = []
-  groups.forEach((members, ring) => {
-    members.forEach((index, slot) => {
+  let index = 0
+  counts.forEach((slots, ring) => {
+    const members: number[] = []
+    for (let slot = 0; slot < slots; slot += 1) {
       bodies[index] = {
         ring,
         slot,
-        slots: members.length,
-        phase: (slot / members.length) * Math.PI * 2,
-        speed: ((Math.PI * 2) / (24000 + ring * 8000)) * (ring % 2 === 0 ? 1 : -1),
-        incline: -1.05 + (ring / (RINGS - 1)) * 2.1,
+        slots,
+        phase: (slot / slots) * Math.PI * 2 + (ring % 2) * (Math.PI / slots),
+        speed: (Math.PI * 2) / (64000 + ring * 26000),
       }
-      const next = members[(slot + 1) % members.length]
-      links.push([index, next])
-      if (ring > 0) {
-        const inner = groups[ring - 1]
-        links.push([index, inner[slot % inner.length]])
-      }
+      members.push(index)
+      index += 1
+    }
+    groups.push(members)
+  })
+  groups.forEach((members, ring) => {
+    members.forEach((id, slot) => {
+      links.push([id, members[(slot + 1) % members.length]])
+      if (ring === 0 || slot % 4 !== 0) return
+      const inner = groups[ring - 1]
+      const partner = inner[Math.floor((slot * inner.length) / members.length) % inner.length]
+      links.push([id, partner])
     })
   })
-  return { bodies, links, inner: groups[0] }
+  return { bodies, links, groups }
+}
+
+function place(radius: number, theta: number, camera: number) {
+  const x0 = Math.cos(theta) * radius
+  const y0 = Math.sin(theta) * radius
+  const y = y0 * Math.cos(TILT)
+  const z = y0 * Math.sin(TILT)
+  const persp = camera / (camera - z)
+  return { x: x0 * persp, y: y * persp, z }
 }
 
 const ORBITS = buildOrbits(FIELD.length)
@@ -212,51 +183,74 @@ export function Network({ company }: { company: Company }) {
       }
       ctx.clearRect(0, 0, width, height)
       const cx = width / 2
-      const cy = height * 0.46
+      const cy = height * 0.43
       viewRef.current = { cx, cy, rot: 0, zoom: 1, yScale: 1 }
 
-      const unit = Math.min(width, height)
-      const outer = unit * (width < 700 ? 0.46 : 0.56)
-      const inner = Math.max(78, outer * 0.2)
-      const nodeR = Math.max(14, Math.min(28, outer / 15))
-      const camera = outer * 2.6
+      const outer = Math.min(width * 0.46, height * 0.4)
+      const inner = Math.max(120, Math.min(outer * 0.42, 156))
+      const ringCount = ORBITS.groups.length
+      const radial = (outer - inner) / (ringCount - 1)
+      const tightest = ORBITS.groups.reduce((min, members, ring) => {
+        const radius = inner + (ring / (ringCount - 1)) * (outer - inner)
+        const spacing = ((Math.PI * 2 * radius) / members.length) * Math.cos(TILT)
+        return Math.min(min, spacing)
+      }, 999)
+      const nodeR = Math.max(10, Math.min(16, radial * Math.cos(TILT) * 0.3, tightest * 0.28))
+      const camera = outer * 6.5
+      const radiusFor = (ring: number) => inner + (ring / (ringCount - 1)) * (outer - inner)
       const points: Point[] = []
       for (let index = 0; index < count; index += 1) {
         const body = ORBITS.bodies[index]
-        const radius = inner + ((body.ring + 0.5) / RINGS) * (outer - inner)
+        const radius = radiusFor(body.ring)
         const theta = reduced ? body.phase : body.phase + now * body.speed
-        const x3 = Math.cos(theta) * radius
-        const around = Math.sin(theta) * radius
-        const y3 = Math.sin(body.incline) * around
-        const z3 = Math.cos(body.incline) * around
-        const persp = camera / (camera + z3)
-        points.push({ x: x3 * persp, y: y3 * persp, z: z3, r: nodeR })
+        const placed = place(radius, theta, camera)
+        const grown = appear[index]
+        points.push({
+          x: placed.x * grown,
+          y: placed.y * grown,
+          z: placed.z,
+          r: nodeR,
+        })
       }
       pointsRef.current = points
 
       ctx.save()
       ctx.translate(cx, cy)
+      ctx.lineCap = 'round'
+
+      for (let ring = 0; ring < ringCount; ring += 1) {
+        const members = ORBITS.groups[ring]
+        const ready =
+          members.reduce((sum, index) => sum + appear[index], 0) / members.length
+        if (ready < 0.08) continue
+        const radius = radiusFor(ring)
+        ctx.beginPath()
+        for (let step = 0; step <= 120; step += 1) {
+          const placed = place(radius, (step / 120) * Math.PI * 2, camera)
+          if (step === 0) ctx.moveTo(placed.x, placed.y)
+          else ctx.lineTo(placed.x, placed.y)
+        }
+        ctx.lineWidth = 1
+        ctx.strokeStyle = `rgba(243, 239, 230, ${0.1 * ready})`
+        ctx.stroke()
+      }
 
       const focus = hoverRef.current
-      const stroke = (hot: boolean, grown: number) => {
-        ctx.setLineDash([])
-        ctx.lineWidth = hot ? 2.4 : 1.05
-        ctx.strokeStyle = `rgba(243, 239, 230, ${hot ? 1 : 0.4 * grown})`
+      const stroke = (hot: boolean) => {
+        ctx.lineWidth = hot ? 2.15 : 1.15
+        ctx.strokeStyle = `rgba(243, 239, 230, ${hot ? 0.95 : 0.34 + flow * 0.3})`
       }
-      for (const index of ORBITS.inner) {
-        const grown = appear[index]
-        if (grown < 0.2) continue
-        const point = points[index]
-        stroke(focus === index, grown)
+      for (const index of ORBITS.groups[0]) {
+        if (appear[index] < 0.82) continue
+        stroke(focus === index)
         ctx.beginPath()
         ctx.moveTo(0, 0)
-        ctx.lineTo(point.x * grown, point.y * grown)
+        ctx.lineTo(points[index].x, points[index].y)
         ctx.stroke()
       }
       for (const [a, b] of ORBITS.links) {
         if (appear[a] < 0.82 || appear[b] < 0.82) continue
-        const hot = focus === a || focus === b
-        stroke(hot, 1)
+        stroke(focus === a || focus === b)
         ctx.beginPath()
         ctx.moveTo(points[a].x, points[a].y)
         ctx.lineTo(points[b].x, points[b].y)
@@ -269,39 +263,32 @@ export function Network({ company }: { company: Company }) {
         if (grown < 0.04) continue
         const point = points[index]
         const node = FIELD[index]
-        const x = point.x * grown
-        const y = point.y * grown
-        const radius = point.r * (0.45 + 0.55 * grown)
+        const radius = point.r * (0.55 + 0.45 * grown)
+        const depth = Math.max(0, Math.min(1, (point.z / outer + 1) / 2))
+        ctx.globalAlpha = 0.9 + 0.1 * depth
+        ctx.beginPath()
         ctx.fillStyle = node.hue
-        drawShape(ctx, x, y, radius, 0, index)
+        ctx.arc(point.x, point.y, radius, 0, Math.PI * 2)
         ctx.fill()
         ctx.beginPath()
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
-        ctx.arc(x, y, radius * 0.62, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)'
+        ctx.arc(point.x, point.y, radius * 0.64, 0, Math.PI * 2)
         ctx.fill()
         const img = images[index]
-        const logo = radius * 0.92
+        const logo = radius * 0.96
         if (img) {
-          ctx.drawImage(img, x - logo / 2, y - logo / 2, logo, logo)
+          ctx.drawImage(img, point.x - logo / 2, point.y - logo / 2, logo, logo)
         } else {
           ctx.fillStyle = '#141414'
           ctx.font = `600 ${Math.round(radius * 0.7)}px "Instrument Sans", sans-serif`
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
-          ctx.fillText(node.name.slice(0, 1), x, y + 1)
+          ctx.fillText(node.name.slice(0, 1), point.x, point.y + 1)
         }
+        ctx.globalAlpha = 1
       }
 
       ctx.restore()
-
-      const glow = ctx.createRadialGradient(cx, cy, 20, cx, cy, 120 + flow * 50)
-      glow.addColorStop(0, `rgba(214, 173, 242, ${0.2 + flow * 0.35})`)
-      glow.addColorStop(0.45, `rgba(116, 185, 255, ${0.08 + flow * 0.12})`)
-      glow.addColorStop(1, 'rgba(116, 185, 255, 0)')
-      ctx.fillStyle = glow
-      ctx.beginPath()
-      ctx.arc(cx, cy, 140 + flow * 40, 0, Math.PI * 2)
-      ctx.fill()
     }
 
     const loop = (now: number) => {

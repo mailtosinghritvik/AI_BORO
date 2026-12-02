@@ -514,7 +514,7 @@ section { scroll-margin-top: 4.5rem; }
 
 .mark {
   position: absolute;
-  top: 46%;
+  top: 43%;
   left: 50%;
   z-index: 2;
   width: 108px;
@@ -524,15 +524,13 @@ section { scroll-margin-top: 4.5rem; }
   padding: 0;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 1px solid rgba(214, 173, 242, 0.9);
-  background: rgba(8, 9, 12, 0.82);
+  border: 1px solid rgba(243, 239, 230, 0.7);
+  background: #08090c;
   color: var(--ink);
   font-family: var(--serif);
   font-size: 1.45rem;
   letter-spacing: 0.04em;
-  box-shadow:
-    0 0 0 14px rgba(214, 173, 242, 0.12),
-    0 0 48px rgba(116, 185, 255, 0.35);
+  box-shadow: 0 0 0 12px rgba(8, 9, 12, 0.92);
 }
 
 .mark img {
