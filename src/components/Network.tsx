@@ -4,17 +4,9 @@ import { FIELD, logoUrl } from '../lib/field'
 
 const DEMO_HOSTS = new Set<string>(EXAMPLES.map((example) => example.url))
 
-const TILT = 0.38
+type Point = { x: number; y: number; r: number }
 
-type Point = { x: number; y: number; z: number; r: number }
-
-type Body = {
-  ring: number
-  slot: number
-  slots: number
-  phase: number
-  speed: number
-}
+type Star = { x: number; y: number; parent: number }
 
 function damp(current: number, target: number, rate: number, snap: boolean) {
   if (snap) return target
@@ -22,66 +14,110 @@ function damp(current: number, target: number, rate: number, snap: boolean) {
   return Math.abs(target - next) < 0.0015 ? target : next
 }
 
-function ringCounts(count: number) {
-  const shares = [0.16, 0.24, 0.28, 0.32]
-  const counts = shares.map((share) => Math.max(8, Math.round(count * share)))
-  counts[counts.length - 1] += count - counts.reduce((sum, value) => sum + value, 0)
-  return counts
+function mulberry32(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
 }
 
-function buildOrbits(count: number) {
-  const counts = ringCounts(count)
-  const groups: number[][] = []
-  const bodies: Body[] = new Array(count)
-  const links: [number, number][] = []
-  let index = 0
-  counts.forEach((slots, ring) => {
-    const members: number[] = []
-    for (let slot = 0; slot < slots; slot += 1) {
-      bodies[index] = {
-        ring,
-        slot,
-        slots,
-        phase: (slot / slots) * Math.PI * 2 + (ring % 2) * (Math.PI / slots),
-        speed: (Math.PI * 2) / (64000 + ring * 26000),
-      }
-      members.push(index)
-      index += 1
+function visualDistance(x: number, y: number) {
+  return Math.hypot(x, y * 0.62)
+}
+
+function buildStars(count: number): Star[] {
+  const rand = mulberry32(20261130)
+  const cols = Math.ceil(Math.sqrt(count * 1.7)) + 1
+  const rows = Math.ceil((count * 1.45) / cols)
+  const cells: { x: number; y: number }[] = []
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const x = ((col + 0.5 + (rand() - 0.5) * 0.92) / cols) * 2 - 1
+      const y = ((row + 0.5 + (rand() - 0.5) * 0.92) / rows) * 2 - 1
+      if (Math.abs(x) > 1 || Math.abs(y) > 1) continue
+      if (visualDistance(x, y) < 0.28) continue
+      cells.push({ x, y })
     }
-    groups.push(members)
+  }
+  for (let index = cells.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(rand() * (index + 1))
+    const current = cells[index]
+    cells[index] = cells[swap]
+    cells[swap] = current
+  }
+  const placed = cells.slice(0, count)
+  const minGap = 0.105
+  for (let pass = 0; pass < 10; pass += 1) {
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length; j += 1) {
+        const dx = placed[i].x - placed[j].x
+        const dy = (placed[i].y - placed[j].y) * 0.62
+        const dist = Math.hypot(dx, dy) || 0.0001
+        if (dist >= minGap) continue
+        const push = (minGap - dist) / 2
+        const ux = dx / dist
+        const uy = dy / dist
+        placed[i].x += ux * push
+        placed[i].y += (uy * push) / 0.62
+        placed[j].x -= ux * push
+        placed[j].y -= (uy * push) / 0.62
+      }
+    }
+    for (const point of placed) {
+      point.x = Math.max(-0.98, Math.min(0.98, point.x))
+      point.y = Math.max(-0.98, Math.min(0.98, point.y))
+      const dist = visualDistance(point.x, point.y)
+      if (dist < 0.3 && dist > 0) {
+        point.x *= 0.3 / dist
+        point.y *= 0.3 / dist
+      }
+    }
+  }
+  placed.sort((a, b) => visualDistance(a.x, a.y) - visualDistance(b.x, b.y))
+  const stars: Star[] = placed.map((point) => ({ x: point.x, y: point.y, parent: -1 }))
+  const order = stars.map((_, index) => index)
+  order.forEach((index, nth) => {
+    if (nth < 7) return
+    let best = -1
+    let bestDist = Infinity
+    for (let earlier = 0; earlier < nth; earlier += 1) {
+      const other = order[earlier]
+      const dist = visualDistance(stars[index].x - stars[other].x, stars[index].y - stars[other].y)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = other
+      }
+    }
+    stars[index].parent = best
   })
-  groups.forEach((members, ring) => {
-    members.forEach((id, slot) => {
-      links.push([id, members[(slot + 1) % members.length]])
-      if (ring === 0 || slot % 4 !== 0) return
-      const inner = groups[ring - 1]
-      const partner = inner[Math.floor((slot * inner.length) / members.length) % inner.length]
-      links.push([id, partner])
-    })
-  })
-  return { bodies, links, groups }
+  return stars
 }
 
-function place(radius: number, theta: number, camera: number) {
-  const x0 = Math.cos(theta) * radius
-  const y0 = Math.sin(theta) * radius
-  const y = y0 * Math.cos(TILT)
-  const z = y0 * Math.sin(TILT)
-  const persp = camera / (camera - z)
-  return { x: x0 * persp, y: y * persp, z }
+function routeHome(stars: Star[], start: number) {
+  const path: number[] = []
+  const seen = new Set<number>()
+  let cursor = start
+  while (cursor >= 0 && !seen.has(cursor)) {
+    seen.add(cursor)
+    path.push(cursor)
+    cursor = stars[cursor].parent
+  }
+  return path
 }
 
-const ORBITS = buildOrbits(FIELD.length)
+const STARS = buildStars(FIELD.length)
 
 export function Network({ company }: { company: Company }) {
   const sectionRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const inwardRef = useRef(false)
   const flowRef = useRef(0)
-  const progressRef = useRef(0)
   const hoverRef = useRef<number | null>(null)
   const pointsRef = useRef<Point[]>([])
-  const viewRef = useRef({ cx: 0, cy: 0, rot: 0, zoom: 1, yScale: 1 })
+  const viewRef = useRef({ cx: 0, cy: 0 })
   const [inward, setInward] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
   const [logoOk, setLogoOk] = useState(true)
@@ -138,12 +174,6 @@ export function Network({ company }: { company: Company }) {
     let width = 0
     let height = 0
 
-    const onScroll = () => {
-      const rect = section.getBoundingClientRect()
-      const total = rect.height - window.innerHeight
-      progressRef.current = total <= 0 ? 0 : Math.min(1, Math.max(0, -rect.top / total))
-    }
-
     const resize = () => {
       width = canvas.clientWidth
       height = canvas.clientHeight
@@ -181,91 +211,66 @@ export function Network({ company }: { company: Company }) {
           setArrived(goal)
         }
       }
+
       ctx.clearRect(0, 0, width, height)
       const cx = width / 2
       const cy = height * 0.43
-      viewRef.current = { cx, cy, rot: 0, zoom: 1, yScale: 1 }
-
-      const outer = Math.min(width * 0.46, height * 0.4)
-      const inner = Math.max(120, Math.min(outer * 0.42, 156))
-      const ringCount = ORBITS.groups.length
-      const radial = (outer - inner) / (ringCount - 1)
-      const tightest = ORBITS.groups.reduce((min, members, ring) => {
-        const radius = inner + (ring / (ringCount - 1)) * (outer - inner)
-        const spacing = ((Math.PI * 2 * radius) / members.length) * Math.cos(TILT)
-        return Math.min(min, spacing)
-      }, 999)
-      const nodeR = Math.max(10, Math.min(16, radial * Math.cos(TILT) * 0.3, tightest * 0.28))
-      const camera = outer * 6.5
-      const radiusFor = (ring: number) => inner + (ring / (ringCount - 1)) * (outer - inner)
-      const points: Point[] = []
+      viewRef.current = { cx, cy }
+      const reachX = Math.min(width * 0.46, height * 0.7)
+      const reachY = Math.min(height * 0.33, width * 0.3)
+      let minGap = Infinity
+      const raw: { x: number; y: number }[] = []
       for (let index = 0; index < count; index += 1) {
-        const body = ORBITS.bodies[index]
-        const radius = radiusFor(body.ring)
-        const theta = reduced ? body.phase : body.phase + now * body.speed
-        const placed = place(radius, theta, camera)
-        const grown = appear[index]
-        points.push({
-          x: placed.x * grown,
-          y: placed.y * grown,
-          z: placed.z,
-          r: nodeR,
-        })
+        raw.push({ x: STARS[index].x * reachX, y: STARS[index].y * reachY })
       }
+      for (let i = 0; i < count; i += 1) {
+        for (let j = i + 1; j < count; j += 1) {
+          minGap = Math.min(minGap, Math.hypot(raw[i].x - raw[j].x, raw[i].y - raw[j].y))
+        }
+      }
+      const nodeR = Math.max(11, Math.min(16, minGap * 0.34))
+      const points: Point[] = raw.map((point, index) => {
+        const grown = appear[index]
+        const dist = Math.hypot(point.x, point.y) || 1
+        const clear = 74 + nodeR
+        const scale = dist < clear ? clear / dist : 1
+        return {
+          x: point.x * scale * grown,
+          y: point.y * scale * grown,
+          r: nodeR,
+        }
+      })
       pointsRef.current = points
+
+      const focus = hoverRef.current
+      const home = focus === null ? [] : routeHome(STARS, focus)
+      const onRoute = new Set(home)
 
       ctx.save()
       ctx.translate(cx, cy)
       ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
 
-      for (let ring = 0; ring < ringCount; ring += 1) {
-        const members = ORBITS.groups[ring]
-        const ready =
-          members.reduce((sum, index) => sum + appear[index], 0) / members.length
-        if (ready < 0.08) continue
-        const radius = radiusFor(ring)
+      const quiet = focus === null ? 0.3 + flow * 0.28 : 0.12
+      for (let index = 0; index < count; index += 1) {
+        if (appear[index] < 0.82 || onRoute.has(index)) continue
+        const parent = STARS[index].parent
+        if (parent >= 0 && appear[parent] < 0.82) continue
         ctx.beginPath()
-        for (let step = 0; step <= 120; step += 1) {
-          const placed = place(radius, (step / 120) * Math.PI * 2, camera)
-          if (step === 0) ctx.moveTo(placed.x, placed.y)
-          else ctx.lineTo(placed.x, placed.y)
-        }
-        ctx.lineWidth = 1
-        ctx.strokeStyle = `rgba(243, 239, 230, ${0.1 * ready})`
+        ctx.moveTo(points[index].x, points[index].y)
+        if (parent < 0) ctx.lineTo(0, 0)
+        else ctx.lineTo(points[parent].x, points[parent].y)
+        ctx.lineWidth = 1.05
+        ctx.strokeStyle = `rgba(243, 239, 230, ${quiet})`
         ctx.stroke()
       }
 
-      const focus = hoverRef.current
-      const stroke = (hot: boolean) => {
-        ctx.lineWidth = hot ? 2.15 : 1.15
-        ctx.strokeStyle = `rgba(243, 239, 230, ${hot ? 0.95 : 0.34 + flow * 0.3})`
-      }
-      for (const index of ORBITS.groups[0]) {
-        if (appear[index] < 0.82) continue
-        stroke(focus === index)
-        ctx.beginPath()
-        ctx.moveTo(0, 0)
-        ctx.lineTo(points[index].x, points[index].y)
-        ctx.stroke()
-      }
-      for (const [a, b] of ORBITS.links) {
-        if (appear[a] < 0.82 || appear[b] < 0.82) continue
-        stroke(focus === a || focus === b)
-        ctx.beginPath()
-        ctx.moveTo(points[a].x, points[a].y)
-        ctx.lineTo(points[b].x, points[b].y)
-        ctx.stroke()
-      }
-
-      const order = points.map((_, index) => index).sort((a, b) => points[a].z - points[b].z)
-      for (const index of order) {
+      for (let index = 0; index < count; index += 1) {
         const grown = appear[index]
         if (grown < 0.04) continue
         const point = points[index]
         const node = FIELD[index]
         const radius = point.r * (0.55 + 0.45 * grown)
-        const depth = Math.max(0, Math.min(1, (point.z / outer + 1) / 2))
-        ctx.globalAlpha = 0.9 + 0.1 * depth
         ctx.beginPath()
         ctx.fillStyle = node.hue
         ctx.arc(point.x, point.y, radius, 0, Math.PI * 2)
@@ -280,59 +285,62 @@ export function Network({ company }: { company: Company }) {
           ctx.drawImage(img, point.x - logo / 2, point.y - logo / 2, logo, logo)
         } else {
           ctx.fillStyle = '#141414'
-          ctx.font = `600 ${Math.round(radius * 0.7)}px "Instrument Sans", sans-serif`
+          ctx.font = `600 ${Math.round(radius * 0.72)}px "Instrument Sans", sans-serif`
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           ctx.fillText(node.name.slice(0, 1), point.x, point.y + 1)
         }
-        ctx.globalAlpha = 1
+        if (onRoute.has(index)) {
+          ctx.beginPath()
+          ctx.lineWidth = 2
+          ctx.strokeStyle = 'rgba(243, 239, 230, 0.95)'
+          ctx.arc(point.x, point.y, radius + 3.5, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+      }
+
+      if (home.length > 0 && appear[home[0]] > 0.82) {
+        ctx.beginPath()
+        ctx.moveTo(points[home[0]].x, points[home[0]].y)
+        for (let step = 1; step < home.length; step += 1) {
+          ctx.lineTo(points[home[step]].x, points[home[step]].y)
+        }
+        ctx.lineTo(0, 0)
+        ctx.lineWidth = 2.6
+        ctx.strokeStyle = 'rgba(243, 239, 230, 0.96)'
+        ctx.stroke()
       }
 
       ctx.restore()
     }
 
     const loop = (now: number) => {
-      onScroll()
       if (canvas.clientWidth !== width || canvas.clientHeight !== height) resize()
       draw(now)
       raf = requestAnimationFrame(loop)
     }
 
     resize()
-    onScroll()
     raf = requestAnimationFrame(loop)
     window.addEventListener('resize', resize)
-    window.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)
-      window.removeEventListener('scroll', onScroll)
     }
   }, [company.host])
 
-  function worldFrom(clientX: number, clientY: number) {
+  function pickNode(clientX: number, clientY: number) {
     const canvas = canvasRef.current
     if (!canvas) return null
     const rect = canvas.getBoundingClientRect()
-    const { cx, cy, rot, zoom, yScale } = viewRef.current
-    const sx = clientX - rect.left - cx
-    const sy = clientY - rect.top - cy
-    const c = Math.cos(-rot)
-    const s = Math.sin(-rot)
-    const rx = sx * c - sy * s
-    const ry = sx * s + sy * c
-    return { x: rx / zoom, y: ry / (zoom * yScale) }
-  }
-
-  function pickNode(clientX: number, clientY: number) {
-    const world = worldFrom(clientX, clientY)
-    if (!world) return null
+    const x = clientX - rect.left - viewRef.current.cx
+    const y = clientY - rect.top - viewRef.current.cy
     let best = -1
-    let bestD = 34
+    let bestD = Infinity
     pointsRef.current.forEach((point, index) => {
-      const d = Math.hypot(point.x - world.x, point.y - world.y)
-      if (d < bestD) {
-        bestD = d
+      const dist = Math.hypot(point.x - x, point.y - y)
+      if (dist < point.r + 12 && dist < bestD) {
+        bestD = dist
         best = index
       }
     })
