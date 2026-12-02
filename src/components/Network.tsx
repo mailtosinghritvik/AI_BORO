@@ -183,7 +183,7 @@ export function Network({ company }: { company: Company }) {
         i,
         j: -1,
         t: Math.random(),
-        speed: 0.0016 + Math.random() * 0.0022,
+        speed: 0.00045 + Math.random() * 0.00055,
       })
     }
     for (const [a, b] of MESH) {
@@ -192,7 +192,7 @@ export function Network({ company }: { company: Company }) {
         i: a,
         j: b,
         t: Math.random(),
-        speed: 0.0012 + Math.random() * 0.0018,
+        speed: 0.00035 + Math.random() * 0.0004,
       })
     }
 
@@ -235,7 +235,7 @@ export function Network({ company }: { company: Company }) {
         }
         const goal = visibleAt(seenFor)
         for (let index = 0; index < count; index += 1) {
-          appear[index] = damp(appear[index], index < goal ? 1 : 0, index < 6 ? 0.08 : 0.2, false)
+          appear[index] = damp(appear[index], index < goal ? 1 : 0, index < 6 ? 0.035 : 0.07, false)
         }
         if (goal !== arrivedRef.current && (goal <= 6 || goal >= count || now - lastAnnounce > 140)) {
           arrivedRef.current = goal
@@ -246,11 +246,11 @@ export function Network({ company }: { company: Company }) {
       const progress = progressRef.current
       const dir = 1 - flow * 2
       const heading = dir >= 0 ? 1 : -1
-      const boost = 1 + flow * 2.8
+      const boost = 1 + flow * 0.8
 
       for (const particle of particles) {
         const focus = hoverRef.current
-        const extra = focus === particle.i || focus === particle.j ? 2.4 : 1
+        const extra = focus === particle.i || focus === particle.j ? 1.35 : 1
         particle.t += dir * particle.speed * boost * extra
         if (particle.t > 1) particle.t -= 1
         if (particle.t < 0) particle.t += 1
@@ -264,19 +264,19 @@ export function Network({ company }: { company: Company }) {
       const yScale = 0.86 + progress * 0.1
       viewRef.current = { cx, cy, rot, zoom, yScale }
 
-      const reach = Math.min(width / 2 - 28, cy - 56, height - cy - 108)
-      const outer = reach / (zoom * Math.min(1, yScale))
-      const inner = Math.max(92, outer * 0.18)
-      const nodeR = Math.max(11, Math.min(18, outer / 30))
+      const unit = Math.min(width, height)
+      const inner = Math.max(72, unit * 0.13)
+      const outer = unit * (width < 700 ? 0.52 : 0.62)
+      const nodeR = Math.max(14, Math.min(28, outer / 15))
       const points: Point[] = []
       for (let index = 0; index < count; index += 1) {
         const spot = layoutUnit(index, count)
-        const span = Math.pow(Math.hypot(spot.x, spot.y) || 0, 0.62) || 0.08
+        const span = Math.hypot(spot.x, spot.y) || 1
         const dist = inner + (outer - inner) * span
         points.push({
           x: (spot.x / span) * dist,
           y: (spot.y / span) * dist,
-          r: nodeR * (hoverRef.current === index ? 1.42 : 1),
+          r: nodeR,
         })
       }
       pointsRef.current = points
@@ -340,7 +340,7 @@ export function Network({ company }: { company: Company }) {
         const y = point.y * grown
         const radius = point.r * (0.45 + 0.55 * grown)
         ctx.fillStyle = node.hue
-        drawShape(ctx, x, y, radius, index % 5, index)
+        drawShape(ctx, x, y, radius, 0, index)
         ctx.fill()
         ctx.beginPath()
         ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
