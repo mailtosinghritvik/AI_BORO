@@ -4,9 +4,18 @@ import { FIELD, logoUrl } from '../lib/field'
 
 const DEMO_HOSTS = new Set<string>(EXAMPLES.map((example) => example.url))
 
-const GOLDEN = Math.PI * (3 - Math.sqrt(5))
+const RINGS = 6
 
-type Point = { x: number; y: number; r: number }
+type Point = { x: number; y: number; z: number; r: number }
+
+type Body = {
+  ring: number
+  slot: number
+  slots: number
+  phase: number
+  speed: number
+  incline: number
+}
 
 function damp(current: number, target: number, rate: number, snap: boolean) {
   if (snap) return target
@@ -65,44 +74,33 @@ function drawShape(
   }
 }
 
-function layoutUnit(index: number, count: number) {
-  const t = (index + 0.5) / count
-  return {
-    x: Math.cos(index * GOLDEN) * Math.sqrt(t),
-    y: Math.sin(index * GOLDEN) * Math.sqrt(t),
-  }
+function buildOrbits(count: number) {
+  const groups: number[][] = Array.from({ length: RINGS }, () => [])
+  for (let index = 0; index < count; index += 1) groups[index % RINGS].push(index)
+  const bodies: Body[] = new Array(count)
+  const links: [number, number][] = []
+  groups.forEach((members, ring) => {
+    members.forEach((index, slot) => {
+      bodies[index] = {
+        ring,
+        slot,
+        slots: members.length,
+        phase: (slot / members.length) * Math.PI * 2,
+        speed: ((Math.PI * 2) / (24000 + ring * 8000)) * (ring % 2 === 0 ? 1 : -1),
+        incline: -1.05 + (ring / (RINGS - 1)) * 2.1,
+      }
+      const next = members[(slot + 1) % members.length]
+      links.push([index, next])
+      if (ring > 0) {
+        const inner = groups[ring - 1]
+        links.push([index, inner[slot % inner.length]])
+      }
+    })
+  })
+  return { bodies, links, inner: groups[0] }
 }
 
-function buildMesh(count: number) {
-  const pts = Array.from({ length: count }, (_, index) => layoutUnit(index, count))
-  const pairs: [number, number][] = []
-  const seen = new Set<string>()
-  const add = (i: number, j: number) => {
-    const a = Math.min(i, j)
-    const b = Math.max(i, j)
-    const key = `${a}-${b}`
-    if (seen.has(key)) return
-    seen.add(key)
-    pairs.push([a, b])
-  }
-  for (let i = 0; i < count; i += 1) {
-    const near: { j: number; d: number }[] = []
-    for (let j = 0; j < count; j += 1) {
-      if (i === j) continue
-      near.push({
-        j,
-        d: Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y),
-      })
-    }
-    near.sort((a, b) => a.d - b.d)
-    for (const pick of near.slice(0, 4)) add(i, pick.j)
-    const across = near.filter((pick) => pick.d > 0.28 && pick.d < 0.62)
-    for (const pick of across.slice(0, 2)) add(i, pick.j)
-  }
-  return pairs
-}
-
-const MESH = buildMesh(FIELD.length)
+const ORBITS = buildOrbits(FIELD.length)
 
 export function Network({ company }: { company: Company }) {
   const sectionRef = useRef<HTMLElement>(null)
@@ -212,67 +210,61 @@ export function Network({ company }: { company: Company }) {
           setArrived(goal)
         }
       }
-      const progress = progressRef.current
-
       ctx.clearRect(0, 0, width, height)
       const cx = width / 2
       const cy = height * 0.46
-      const rot = (progress - 0.35) * 0.42 + (reduced ? 0 : now / 18000)
-      const zoom = 0.92 + progress * 0.16
-      const yScale = 0.86 + progress * 0.1
-      viewRef.current = { cx, cy, rot, zoom, yScale }
+      viewRef.current = { cx, cy, rot: 0, zoom: 1, yScale: 1 }
 
       const unit = Math.min(width, height)
-      const inner = Math.max(72, unit * 0.13)
-      const outer = unit * (width < 700 ? 0.52 : 0.62)
+      const outer = unit * (width < 700 ? 0.46 : 0.56)
+      const inner = Math.max(78, outer * 0.2)
       const nodeR = Math.max(14, Math.min(28, outer / 15))
+      const camera = outer * 2.6
       const points: Point[] = []
       for (let index = 0; index < count; index += 1) {
-        const spot = layoutUnit(index, count)
-        const span = Math.hypot(spot.x, spot.y) || 1
-        const dist = inner + (outer - inner) * span
-        points.push({
-          x: (spot.x / span) * dist,
-          y: (spot.y / span) * dist,
-          r: nodeR,
-        })
+        const body = ORBITS.bodies[index]
+        const radius = inner + ((body.ring + 0.5) / RINGS) * (outer - inner)
+        const theta = reduced ? body.phase : body.phase + now * body.speed
+        const x3 = Math.cos(theta) * radius
+        const around = Math.sin(theta) * radius
+        const y3 = Math.sin(body.incline) * around
+        const z3 = Math.cos(body.incline) * around
+        const persp = camera / (camera + z3)
+        points.push({ x: x3 * persp, y: y3 * persp, z: z3, r: nodeR })
       }
       pointsRef.current = points
 
       ctx.save()
       ctx.translate(cx, cy)
-      ctx.rotate(rot)
-      ctx.scale(zoom, zoom * yScale)
 
       const focus = hoverRef.current
-      for (let index = 0; index < count; index += 1) {
-        const grown = appear[index]
-        if (grown < 0.04) continue
-        const point = points[index]
-        const hot = focus === index
-        ctx.beginPath()
+      const stroke = (hot: boolean, grown: number) => {
         ctx.setLineDash([])
-        ctx.lineWidth = hot ? 2.4 : 1.15
-        ctx.strokeStyle = `rgba(243, 239, 230, ${(hot ? 1 : 0.55) * grown})`
+        ctx.lineWidth = hot ? 2.4 : 1.05
+        ctx.strokeStyle = `rgba(243, 239, 230, ${hot ? 1 : 0.4 * grown})`
+      }
+      for (const index of ORBITS.inner) {
+        const grown = appear[index]
+        if (grown < 0.2) continue
+        const point = points[index]
+        stroke(focus === index, grown)
+        ctx.beginPath()
         ctx.moveTo(0, 0)
         ctx.lineTo(point.x * grown, point.y * grown)
         ctx.stroke()
       }
-      for (const [a, b] of MESH) {
+      for (const [a, b] of ORBITS.links) {
         if (appear[a] < 0.82 || appear[b] < 0.82) continue
         const hot = focus === a || focus === b
+        stroke(hot, 1)
         ctx.beginPath()
-        ctx.setLineDash([])
-        ctx.lineWidth = hot ? 2.2 : 1.15
-        ctx.strokeStyle = hot ? 'rgba(243, 239, 230, 1)' : 'rgba(243, 239, 230, 0.5)'
         ctx.moveTo(points[a].x, points[a].y)
         ctx.lineTo(points[b].x, points[b].y)
         ctx.stroke()
       }
-      ctx.setLineDash([])
-      ctx.lineWidth = 1
 
-      for (let index = 0; index < count; index += 1) {
+      const order = points.map((_, index) => index).sort((a, b) => points[a].z - points[b].z)
+      for (const index of order) {
         const grown = appear[index]
         if (grown < 0.04) continue
         const point = points[index]
