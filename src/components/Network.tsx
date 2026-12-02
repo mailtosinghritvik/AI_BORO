@@ -8,15 +8,6 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5))
 
 type Point = { x: number; y: number; r: number }
 
-type Particle = {
-  kind: 'spoke' | 'mesh'
-  i: number
-  j: number
-  t: number
-  speed: number
-  dir: 1 | -1
-}
-
 function damp(current: number, target: number, rate: number, snap: boolean) {
   if (snap) return target
   const next = current + (target - current) * rate
@@ -171,18 +162,6 @@ export function Network({ company }: { company: Company }) {
       return Math.min(count, 3 + Math.floor(t * t * 8))
     }
 
-    const particles: Particle[] = []
-    for (let i = 0; i < count; i += 1) {
-      const speed = 0.00045 + Math.random() * 0.00035
-      particles.push({ kind: 'spoke', i, j: -1, t: Math.random(), speed, dir: 1 })
-      particles.push({ kind: 'spoke', i, j: -1, t: Math.random(), speed: speed * 0.85, dir: -1 })
-    }
-    for (const [a, b] of MESH) {
-      const speed = 0.0003 + Math.random() * 0.00025
-      particles.push({ kind: 'mesh', i: a, j: b, t: Math.random(), speed, dir: 1 })
-      particles.push({ kind: 'mesh', i: a, j: b, t: Math.random(), speed: speed * 0.85, dir: -1 })
-    }
-
     let raf = 0
     let width = 0
     let height = 0
@@ -231,12 +210,6 @@ export function Network({ company }: { company: Company }) {
         }
       }
       const progress = progressRef.current
-
-      for (const particle of particles) {
-        particle.t += particle.dir * particle.speed
-        if (particle.t > 1) particle.t -= 1
-        if (particle.t < 0) particle.t += 1
-      }
 
       ctx.clearRect(0, 0, width, height)
       const cx = width / 2
@@ -295,29 +268,6 @@ export function Network({ company }: { company: Company }) {
       }
       ctx.setLineDash([])
       ctx.lineWidth = 1
-
-      for (const particle of particles) {
-        if (appear[particle.i] < 0.72) continue
-        if (particle.kind === 'mesh' && appear[particle.j] < 0.72) continue
-        const related = focus === null || focus === particle.i || focus === particle.j
-        const from = points[particle.i]
-        const to = particle.kind === 'spoke' ? { x: 0, y: 0 } : points[particle.j]
-        if (!from || !to) continue
-        const hot = focus !== null && related
-        const passes = hot ? [0, 0.5] : [0]
-        for (const shift of passes) {
-          for (let trail = 0; trail < 4; trail += 1) {
-            const t = (((particle.t + shift - particle.dir * trail * 0.02) % 1) + 1) % 1
-            const x = to.x + (from.x - to.x) * t
-            const y = to.y + (from.y - to.y) * t
-            const alpha = (hot ? 1 : 0.7) * (1 - trail / 4)
-            ctx.beginPath()
-            ctx.fillStyle = `rgba(243, 239, 230, ${alpha})`
-            ctx.arc(x, y, hot ? (trail === 0 ? 3.1 : 1.6) : trail === 0 ? 2.1 : 1.05, 0, Math.PI * 2)
-            ctx.fill()
-          }
-        }
-      }
 
       for (let index = 0; index < count; index += 1) {
         const grown = appear[index]
