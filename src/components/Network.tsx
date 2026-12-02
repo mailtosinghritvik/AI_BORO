@@ -14,6 +14,7 @@ type Particle = {
   j: number
   t: number
   speed: number
+  dir: 1 | -1
 }
 
 function damp(current: number, target: number, rate: number, snap: boolean) {
@@ -178,22 +179,14 @@ export function Network({ company }: { company: Company }) {
 
     const particles: Particle[] = []
     for (let i = 0; i < count; i += 1) {
-      particles.push({
-        kind: 'spoke',
-        i,
-        j: -1,
-        t: Math.random(),
-        speed: 0.00045 + Math.random() * 0.00055,
-      })
+      const speed = 0.00045 + Math.random() * 0.00035
+      particles.push({ kind: 'spoke', i, j: -1, t: Math.random(), speed, dir: 1 })
+      particles.push({ kind: 'spoke', i, j: -1, t: Math.random(), speed: speed * 0.85, dir: -1 })
     }
     for (const [a, b] of MESH) {
-      particles.push({
-        kind: 'mesh',
-        i: a,
-        j: b,
-        t: Math.random(),
-        speed: 0.00035 + Math.random() * 0.0004,
-      })
+      const speed = 0.0003 + Math.random() * 0.00025
+      particles.push({ kind: 'mesh', i: a, j: b, t: Math.random(), speed, dir: 1 })
+      particles.push({ kind: 'mesh', i: a, j: b, t: Math.random(), speed: speed * 0.85, dir: -1 })
     }
 
     let raf = 0
@@ -244,14 +237,9 @@ export function Network({ company }: { company: Company }) {
         }
       }
       const progress = progressRef.current
-      const dir = 1 - flow * 2
-      const heading = dir >= 0 ? 1 : -1
-      const boost = 1 + flow * 0.8
 
       for (const particle of particles) {
-        const focus = hoverRef.current
-        const extra = focus === particle.i || focus === particle.j ? 1.35 : 1
-        particle.t += dir * particle.speed * boost * extra
+        particle.t += particle.dir * particle.speed
         if (particle.t > 1) particle.t -= 1
         if (particle.t < 0) particle.t += 1
       }
@@ -286,6 +274,7 @@ export function Network({ company }: { company: Company }) {
       ctx.rotate(rot)
       ctx.scale(zoom, zoom * yScale)
 
+      const focus = hoverRef.current
       ctx.setLineDash([1.5, 7])
       ctx.lineWidth = 1
       for (let index = 0; index < count; index += 1) {
@@ -293,40 +282,56 @@ export function Network({ company }: { company: Company }) {
         if (grown < 0.04) continue
         const point = points[index]
         const color = rgb(FIELD[index].hue)
-        const hot = hoverRef.current === index
+        const hot = focus === index
         ctx.beginPath()
-        ctx.strokeStyle = `rgba(${color.r}, ${color.g}, ${color.b}, ${(hot ? 0.9 : 0.22 + flow * 0.25) * grown})`
+        ctx.setLineDash(hot ? [] : [1.5, 7])
+        ctx.lineWidth = hot ? 2.4 : 1
+        ctx.strokeStyle = hot
+          ? `rgba(243, 239, 230, ${0.95 * grown})`
+          : `rgba(${color.r}, ${color.g}, ${color.b}, ${(focus === null ? 0.22 : 0.08) * grown})`
         ctx.moveTo(0, 0)
         ctx.lineTo(point.x * grown, point.y * grown)
         ctx.stroke()
       }
       for (const [a, b] of MESH) {
         if (appear[a] < 0.82 || appear[b] < 0.82) continue
+        const hot = focus === a || focus === b
+        if (focus !== null && !hot) continue
         const color = rgb(FIELD[a].hue)
-        const hot = hoverRef.current === a || hoverRef.current === b
         ctx.beginPath()
-        ctx.strokeStyle = `rgba(${color.r}, ${color.g}, ${color.b}, ${hot ? 0.85 : 0.35})`
+        ctx.setLineDash(hot ? [] : [1.5, 7])
+        ctx.lineWidth = hot ? 1.6 : 1
+        ctx.strokeStyle = hot
+          ? 'rgba(243, 239, 230, 0.55)'
+          : `rgba(${color.r}, ${color.g}, ${color.b}, 0.28)`
         ctx.moveTo(points[a].x, points[a].y)
         ctx.lineTo(points[b].x, points[b].y)
         ctx.stroke()
       }
       ctx.setLineDash([])
+      ctx.lineWidth = 1
 
       for (const particle of particles) {
         if (appear[particle.i] < 0.72) continue
         if (particle.kind === 'mesh' && appear[particle.j] < 0.72) continue
+        const related = focus === null || focus === particle.i || focus === particle.j
+        if (focus !== null && particle.kind === 'mesh' && !related) continue
         const from = points[particle.i]
         const to = particle.kind === 'spoke' ? { x: 0, y: 0 } : points[particle.j]
         if (!from || !to) continue
-        const color = rgb(FIELD[particle.i].hue)
-        for (let trail = 0; trail < 4; trail += 1) {
-          const t = (((particle.t - heading * trail * 0.018) % 1) + 1) % 1
-          const x = to.x + (from.x - to.x) * t
-          const y = to.y + (from.y - to.y) * t
-          ctx.beginPath()
-          ctx.fillStyle = `rgba(${color.r}, ${color.g}, ${color.b}, ${(1 - trail / 4) * 0.9})`
-          ctx.arc(x, y, trail === 0 ? 2.3 : 1.15, 0, Math.PI * 2)
-          ctx.fill()
+        const hot = focus !== null && related
+        const passes = hot ? [0, 0.5] : [0]
+        for (const shift of passes) {
+          for (let trail = 0; trail < 4; trail += 1) {
+            const t = (((particle.t + shift - particle.dir * trail * 0.02) % 1) + 1) % 1
+            const x = to.x + (from.x - to.x) * t
+            const y = to.y + (from.y - to.y) * t
+            const alpha = (hot ? 1 : focus === null ? 0.72 : 0.16) * (1 - trail / 4)
+            ctx.beginPath()
+            ctx.fillStyle = `rgba(243, 239, 230, ${alpha})`
+            ctx.arc(x, y, hot ? (trail === 0 ? 3.1 : 1.6) : trail === 0 ? 2.1 : 1.05, 0, Math.PI * 2)
+            ctx.fill()
+          }
         }
       }
 
@@ -335,7 +340,6 @@ export function Network({ company }: { company: Company }) {
         if (grown < 0.04) continue
         const point = points[index]
         const node = FIELD[index]
-        const color = rgb(node.hue)
         const x = point.x * grown
         const y = point.y * grown
         const radius = point.r * (0.45 + 0.55 * grown)
