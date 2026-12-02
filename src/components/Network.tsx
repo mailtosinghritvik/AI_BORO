@@ -23,12 +23,6 @@ function damp(current: number, target: number, rate: number, snap: boolean) {
   return Math.abs(target - next) < 0.0015 ? target : next
 }
 
-function rgb(hex: string) {
-  const h = hex.replace('#', '')
-  const n = Number.parseInt(h, 16)
-  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
-}
-
 function polygon(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -102,7 +96,7 @@ function buildMesh(count: number) {
       })
     }
     near.sort((a, b) => a.d - b.d)
-    for (const pick of near.slice(0, 2)) {
+    for (const pick of near.slice(0, 3)) {
       const a = Math.min(i, pick.j)
       const b = Math.max(i, pick.j)
       const key = `${a}-${b}`
@@ -275,20 +269,15 @@ export function Network({ company }: { company: Company }) {
       ctx.scale(zoom, zoom * yScale)
 
       const focus = hoverRef.current
-      ctx.setLineDash([1.5, 7])
-      ctx.lineWidth = 1
       for (let index = 0; index < count; index += 1) {
         const grown = appear[index]
         if (grown < 0.04) continue
         const point = points[index]
-        const color = rgb(FIELD[index].hue)
         const hot = focus === index
         ctx.beginPath()
-        ctx.setLineDash(hot ? [] : [1.5, 7])
-        ctx.lineWidth = hot ? 2.4 : 1
-        ctx.strokeStyle = hot
-          ? `rgba(243, 239, 230, ${0.95 * grown})`
-          : `rgba(${color.r}, ${color.g}, ${color.b}, ${(focus === null ? 0.22 : 0.08) * grown})`
+        ctx.setLineDash(hot ? [] : [1.2, 4.5])
+        ctx.lineWidth = hot ? 2.2 : 1
+        ctx.strokeStyle = `rgba(243, 239, 230, ${(hot ? 0.95 : 0.42) * grown})`
         ctx.moveTo(0, 0)
         ctx.lineTo(point.x * grown, point.y * grown)
         ctx.stroke()
@@ -296,14 +285,10 @@ export function Network({ company }: { company: Company }) {
       for (const [a, b] of MESH) {
         if (appear[a] < 0.82 || appear[b] < 0.82) continue
         const hot = focus === a || focus === b
-        if (focus !== null && !hot) continue
-        const color = rgb(FIELD[a].hue)
         ctx.beginPath()
-        ctx.setLineDash(hot ? [] : [1.5, 7])
-        ctx.lineWidth = hot ? 1.6 : 1
-        ctx.strokeStyle = hot
-          ? 'rgba(243, 239, 230, 0.55)'
-          : `rgba(${color.r}, ${color.g}, ${color.b}, 0.28)`
+        ctx.setLineDash(hot ? [] : [1.2, 4.5])
+        ctx.lineWidth = hot ? 1.8 : 1
+        ctx.strokeStyle = hot ? 'rgba(243, 239, 230, 0.9)' : 'rgba(243, 239, 230, 0.34)'
         ctx.moveTo(points[a].x, points[a].y)
         ctx.lineTo(points[b].x, points[b].y)
         ctx.stroke()
@@ -315,7 +300,6 @@ export function Network({ company }: { company: Company }) {
         if (appear[particle.i] < 0.72) continue
         if (particle.kind === 'mesh' && appear[particle.j] < 0.72) continue
         const related = focus === null || focus === particle.i || focus === particle.j
-        if (focus !== null && particle.kind === 'mesh' && !related) continue
         const from = points[particle.i]
         const to = particle.kind === 'spoke' ? { x: 0, y: 0 } : points[particle.j]
         if (!from || !to) continue
@@ -326,7 +310,7 @@ export function Network({ company }: { company: Company }) {
             const t = (((particle.t + shift - particle.dir * trail * 0.02) % 1) + 1) % 1
             const x = to.x + (from.x - to.x) * t
             const y = to.y + (from.y - to.y) * t
-            const alpha = (hot ? 1 : focus === null ? 0.72 : 0.16) * (1 - trail / 4)
+            const alpha = (hot ? 1 : 0.7) * (1 - trail / 4)
             ctx.beginPath()
             ctx.fillStyle = `rgba(243, 239, 230, ${alpha})`
             ctx.arc(x, y, hot ? (trail === 0 ? 3.1 : 1.6) : trail === 0 ? 2.1 : 1.05, 0, Math.PI * 2)
