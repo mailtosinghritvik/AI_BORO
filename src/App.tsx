@@ -9,6 +9,7 @@ import { Network } from './components/Network'
 import { Pitch } from './components/Pitch'
 import { Proof } from './components/Proof'
 import { Sky } from './components/Sky'
+import { useOroplaSwap } from './components/OroplaHeadline'
 import type { Company } from './lib/company'
 import { loadLead, saveLead, type Lead } from './lib/lead'
 
@@ -17,6 +18,7 @@ export function App() {
   const [saved, setSaved] = useState<Lead | null>(null)
   const [openHost, setOpenHost] = useState<string | null>(null)
   const storyRef = useRef<HTMLDivElement>(null)
+  const oropla = useOroplaSwap()
 
   useEffect(() => {
     setSaved(loadLead())
@@ -29,7 +31,7 @@ export function App() {
   }, [company])
 
   useEffect(() => {
-    document.title = company ? `AI BORO — ${company.name}` : 'AI BORO'
+    document.title = company ? `Oropla — ${company.name}` : 'Oropla'
   }, [company])
 
   return (
@@ -39,9 +41,15 @@ export function App() {
       </a>
       <Sky />
       <div className="vignette" aria-hidden="true" />
-      <Header company={company} />
+      <Header company={company} index={oropla.index} onPause={oropla.setPaused} />
       <main id="top">
-        <Door started={company !== null} onBegin={setCompany} />
+        <Door
+          started={company !== null}
+          line={oropla.index}
+          onShow={oropla.show}
+          onPause={oropla.setPaused}
+          onBegin={setCompany}
+        />
         {company ? (
           <div className="story" ref={storyRef}>
             <FilmSlot />
@@ -59,9 +67,9 @@ export function App() {
             <Network company={company} />
             <Loop />
             <Proof />
-            <Close company={company} lead={openHost === company.host ? saved : null} />
           </div>
         ) : null}
+        <Close company={company} lead={company && openHost === company.host ? saved : null} />
       </main>
     </>
   )

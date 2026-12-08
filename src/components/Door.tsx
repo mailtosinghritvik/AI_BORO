@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { EXAMPLES, readCompany, type Company } from '../lib/company'
+import { OroplaHeadline } from './OroplaHeadline'
 
 export function Door({
   started,
+  line,
+  onShow,
+  onPause,
   onBegin,
 }: {
   started: boolean
+  line: number
+  onShow: (next: number) => void
+  onPause: (paused: boolean) => void
   onBegin: (company: Company) => void
 }) {
   const [value, setValue] = useState('')
@@ -28,19 +35,15 @@ export function Door({
   }
 
   return (
-    <section className={started ? 'door is-started' : 'door'} aria-labelledby="door-title">
+    <section
+      className={started ? 'door is-started' : 'door'}
+      aria-labelledby={started ? undefined : 'door-title'}
+      aria-label={started ? 'Company URL' : undefined}
+    >
       <div className="door-inner">
-        <p className="kicker">The door</p>
-        {started ? (
-          <p id="door-title" className="display">
-            Enter your URL.
-          </p>
-        ) : (
-          <h1 id="door-title" className="display">
-            Enter your URL.
-          </h1>
+        {started ? null : (
+          <OroplaHeadline index={line} onShow={onShow} onPause={onPause} />
         )}
-        <p className="lede">We read the business before you scroll.</p>
         <form
           onSubmit={(event) => {
             event.preventDefault()

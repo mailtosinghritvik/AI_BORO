@@ -1,9 +1,9 @@
 import type { Company } from '../lib/company'
 import type { Lead } from '../lib/lead'
 
-export function Close({ company, lead }: { company: Company; lead: Lead | null }) {
+export function Close({ company, lead }: { company: Company | null; lead: Lead | null }) {
   return (
-    <section className="close" aria-labelledby="close-title">
+    <section className="close" id="meeting" aria-labelledby="close-title">
       <p className="kicker">The meeting</p>
       <h2 id="close-title">Come and sit down.</h2>
       <p className="section-lede">
@@ -12,7 +12,8 @@ export function Close({ company, lead }: { company: Company; lead: Lead | null }
       </p>
       {lead ? (
         <p className="saved" role="status">
-          We have {lead.name}. We will write to {lead.email} about {company.name}.
+          We have {lead.name}. We will write to {lead.email}
+          {company ? ` about ${company.name}` : ''}.
         </p>
       ) : (
         <p>
@@ -22,7 +23,7 @@ export function Close({ company, lead }: { company: Company; lead: Lead | null }
         </p>
       )}
       <footer className="colophon">
-        <span>AI BORO</span>
+        <span>Oropla</span>
         <span>All of it, in one house.</span>
       </footer>
     </section>
